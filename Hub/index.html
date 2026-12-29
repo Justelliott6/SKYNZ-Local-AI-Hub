@@ -1,0 +1,104 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SKYNZ • Local AI Hub</title>
+<link rel=icon href="ICON_HERE">
+<style>
+*{box-sizing:border-box}body{background:#090e16;color:#eff4ff;font:18px/1.5 system-ui;margin:0 auto;padding:26px;max-width:1100px}header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{border-bottom:1px solid #314257;padding-bottom:18px}img{width:72px;border-radius:16px}b{letter-spacing:2px}small,p{color:#b6c7dc}small{display:block;font-size:16px}h1,h2,p{margin:6px 0 12px}h1{font-size:32px}h2{font-size:23px}section{background:#111b29;border:1px solid #293b51;border-radius:18px;padding:22px;margin-top:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:14px}article{padding:16px;background:#19283a;border-radius:12px;border:1px solid #344762}button,input,textarea,select,a{font:inherit;padding:10px 14px;border-radius:9px;max-width:100%}button,a{cursor:pointer;background:#89edc3;color:#081827;border:none;font-weight:650;text-decoration:none}a,.alt{background:#2c405a;color:white}button:hover,a:hover{filter:brightness(1.15)}:focus-visible{outline:3px solid #ffc567;outline-offset:4px}button:disabled{opacity:.55;cursor:wait}input,textarea,select{background:#090f19;border:1px solid #536882;color:white}textarea,select{width:100%;margin:8px 0}input{flex:1;min-width:150px}#status{margin-left:auto;color:#93efcd}#log{position:sticky;top:0;z-index:1;background:#132d31;color:#acffe4;padding:12px 16px;border-radius:10px;margin-top:14px;overflow-wrap:anywhere}#answer{white-space:pre-wrap;overflow-wrap:anywhere}article small{margin-bottom:12px}progress{width:100%;accent-color:#89edc3}[hidden]{display:none!important}
+</style>
+<header><img src="ICON_HERE" alt=""><div><b>SKYNZ</b><small>LOCAL AI HUB &nbsp; / &nbsp; 0.1 PREVIEW</small></div><strong id=status>Connecting…</strong><button class=alt id=refresh>Reconnect</button></header>
+<div id=log role=status>Checking Ollama…</div><progress hidden id=meter max=100 aria-label="Current download layer"></progress>
+<section hidden id=offline><h2>Connect Ollama</h2><p>Install Ollama for Windows or open it from Start. Then select Reconnect. This Hub uses 127.0.0.1 on port 11434.</p><a href="https://ollama.com/download/windows" target=_blank rel=noreferrer>Get Ollama</a></section>
+<section><h1>Your computer</h1><div id=specs></div><small>Graphics memory is a Windows estimate and can be inaccurate. Free space refers to your profile drive.</small></section>
+<section><h2>My models</h2><label for=pick>Choose an installed model</label><select id=pick></select>
+<label for=prompt>Try a local prompt</label><textarea rows=2 id=prompt>Write a two-line joke about a computer with 3 GB of VRAM.</textarea>
+<div class=row><button id=run>Run test</button><button class=alt id=unload>Unload from memory</button><button class=alt id=clear>Clear</button></div><p id=answer aria-live=polite></p><small id=stats></small></section>
+<section><h2>Find a model</h2><p id=tip></p><div class=grid id=catalog></div>
+<p><label for=custom>Or enter a local Ollama library tag</label></p><div class=row><input id=custom placeholder="e.g. llama3.2:1b"><button id=add>Download</button></div><p>Sizes are approximate. Check disk space and model licenses before downloading. Cloud tags are excluded.</p><a href="https://ollama.com/library" target=_blank rel=noreferrer>Browse Ollama library</a></section>
+<script>
+const $=id=>document.getElementById(id), say=s=>$('log').textContent=s
+let busy=false, online=false, names=[], rec=0
+const models=[['qwen2.5:0.5b','Lightweight chat','400 MB'],['qwen2.5:3b','Writing & everyday tasks','1.9 GB'],['qwen3:4b','Reasoning','2.5 GB'],['qwen2.5-coder:1.5b','Coding','1 GB'],['llama3.2:1b','General chat','1.3 GB'],['gemma3:4b','Text & vision • text test only','3.3 GB']]
+async function api(path,data){
+ const r=await fetch('/'+path,{headers:{'X-Hub':'TOKEN_HERE','Content-Type':'application/json'},method:data?'POST':'GET',body:JSON.stringify(data)})
+ if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'Connection failed. Open Ollama and reconnect.')
+ return r
+}
+function controls(){
+ document.querySelectorAll('button').forEach(b=>b.disabled=busy||(!online&&b.id!='refresh'&&b.id!='clear')||b.dataset.done=='yes')
+ $('pick').disabled=busy||!names.length
+ for(let id of ['run','unload'])$(id).disabled=busy||!names.length||!online
+}
+async function job(fn){
+ if(busy)return
+ busy=true;controls()
+ try{await fn()}catch(e){say(e.message||'Operation failed. Reconnect and retry.')}
+ finally{busy=false;$('meter').hidden=true;controls()}
+}
+function catalog(){
+ $('catalog').replaceChildren()
+ models.forEach(([name,desc,size],i)=>{
+ let card=document.createElement('article'),title=document.createElement('strong'),info=document.createElement('small'),btn=document.createElement('button')
+ title.textContent=name; info.textContent=desc+' • '+size
+ let done=names.includes(name)
+ btn.textContent=done?'Installed':i===rec?'Download • suggested':'Download'
+ btn.dataset.done=done?'yes':'no';btn.setAttribute('aria-label',btn.textContent+' '+name)
+ btn.onclick=()=>download(name,size);card.append(title,info,btn);$('catalog').append(card)
+ })
+}
+async function list(prefer){
+ let data=await (await api('api/tags')).json()
+ names=data.models.map(m=>m.name).filter(n=>!n.toLowerCase().includes('cloud'))
+ $('pick').replaceChildren(...names.map(n=>new Option(n,n)))
+ if(!names.length)$('pick').add(new Option('Download a model below',''))
+ if(names.includes(prefer))$('pick').value=prefer
+ online=true;$('offline').hidden=true;$('status').textContent='● Connected · '+names.length+' local';catalog()
+}
+function connect(retry){job(async()=>{
+ say('Checking Ollama…')
+ const h=await (await api('system')).json()
+ $('specs').textContent=[h.cpu,h.gpu,(h.ram||'?')+' GB RAM',(h.free||'?')+' GB free'].join(' • ')
+ rec=h.ram>=15?2:h.ram>=7?1:0
+ $('tip').textContent='Suggested from total RAM only: '+models[rec][0]+'. Start small if other programs are running.'
+ catalog()
+ if(retry)await api('start',{})
+ for(let i=0;i<5;i++){
+ try{await list($('pick').value);say(names.length?'Ready. Choose a model and run a test.':'Connected. Pick your first download below.');return}catch(e){await new Promise(r=>setTimeout(r,900))}
+ }
+ online=false;$('offline').hidden=false;$('status').textContent='Offline';say('Ollama is not responding. Open it and reconnect.')
+})}
+function download(name,size){
+ if(!/^[a-z0-9][a-z0-9_.-]*(:[a-z0-9_.-]+)?$/i.test(name)||/cloud/i.test(name))return say('Enter a local library tag such as qwen2.5:3b.')
+ if(!confirm('Download '+name+' ('+(size||'size unknown')+') from Ollama? This uses internet data and disk space.'))return
+ job(async()=>{
+ say('Requesting '+name+'…')
+ const reader=(await api('api/pull',{model:name,stream:true})).body.pipeThrough(new TextDecoderStream()).getReader()
+ let buf='',ok=false
+ while(true){
+ let {value,done}=await reader.read();buf+=done?'\n':value
+ let lines=buf.split('\n');buf=lines.pop()
+ for(let line of lines.filter(s=>s.trim())){
+ let d=JSON.parse(line);if(d.error)throw Error(d.error)
+ let pct=d.total?Math.floor(100*(d.completed||0)/d.total):null
+ $('meter').hidden=pct===null;$('meter').value=pct||0
+ say(name+' • '+d.status+(pct===null?'':' '+pct+'% of layer'));if(d.status==='success')ok=true
+ }
+ if(done)break
+ }
+ if(!ok)throw Error('Download interrupted. Try again to resume.')
+ await list(name);say(name+' downloaded. Ready to test.')
+ })
+}
+function generate(unload){job(async()=>{
+ let model=$('pick').value,prompt=$('prompt').value.trim()
+ if(!unload&&!prompt)return say('Enter a prompt first.')
+ $('answer').textContent=$('stats').textContent=''
+ say(unload?'Unloading…':'Running '+model+'… First load may take a few minutes.')
+ let d=await (await api('api/generate',unload?{model,keep_alive:0,stream:false}:{model,prompt,stream:false,keep_alive:'3m',options:{num_predict:384,num_ctx:2048}})).json()
+ if(d.error)throw Error(d.error)
+ if(unload)return say(model+' unload requested. Files remain on disk.')
+ $('answer').textContent=d.response||'No answer within the short test limit. Try a simpler prompt.'
+ $('stats').textContent=(d.total_duration/1e9).toFixed(1)+' seconds'+(d.eval_duration?' • '+(d.eval_count*1e9/d.eval_duration).toFixed(1)+' tokens/sec':'')
+ say(d.done_reason==='length'?'Test reached its token limit.':'Test complete.')
+})}
+$('refresh').onclick=()=>connect(true);$('run').onclick=()=>generate(false);$('unload').onclick=()=>generate(true)
+$('clear').onclick=()=>{$('prompt').value=$('answer').textContent=$('stats').textContent=''}
+$('add').onclick=()=>download($('custom').value.trim());connect(false)
+</script></html>
